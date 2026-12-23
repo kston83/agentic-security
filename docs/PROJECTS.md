@@ -1,183 +1,211 @@
 # Projects
 
-Work one project at a time, in the order under **Sequence**. A project is done only when its acceptance
-checks pass, with evidence. Each project also adds:
-- its section of `docs/THREAT_MODEL.md` (STRIDE plus MITRE ATLAS and OWASP LLM/agentic references)
-- its rows in the control matrix (P11)
-- tests
+## What we are building
+**A drop-in AWS platform for running MCP servers and AI coding agents, with company login, no credentials
+exposed to agents, and NIST SP 800-53 evidence built in.**
 
-800-53 controls are listed by intent. Final mappings are reviewed in P11.
+**Problem.** Teams connect agents to real systems with personal API keys, no inventory of tools, weak audit
+trails, and nothing to show an assessor. Gateways, brokers, and sandboxes exist. What is hard to answer is:
+"If this agent goes rogue, what stops it, and can you prove it?"
+
+**First user.** A team whose developers use coding agents (such as Claude Code) and need them to reach
+internal and SaaS tools through MCP. Low-risk, non-sensitive data only.
+
+**What a customer supplies:** an AWS account and network, a domain, an OIDC login provider, and a list of
+approved tools.
+
+**What this is not:** an authorized system, or a product that makes anyone compliant. It demonstrates the
+controls it implements. The customer owns the rest and the overall authorization.
+
+## Components
+
+| Component | Purpose | Source |
+|---|---|---|
+| Identity | Company login; every action traces to a person and an agent | Upstream registry + our config |
+| MCP gateway | One approved entry point; controls who can use which tools | Upstream registry |
+| Credential broker | Vendor credentials stay on the server side | Upstream registry |
+| Hardened AWS deployment | Restricted network, customer-managed keys, protected logs | **We build** |
+| Agent sandbox | Agents reach only the gateway and approved destinations | **We build** |
+| Evidence kit | Break-out tests, configuration checks, control matrix, reports | **We build** |
+| MCP hosting pattern | Standard locked-down way to run your own MCP servers | **We build** (Release 2) |
+
+"Upstream registry" is [MCP Gateway & Registry](https://github.com/agentic-community/mcp-gateway-registry)
+(Apache-2.0). P1 decides whether it is good enough to build on.
+
+## Evidence model
+Each control is backed by up to three kinds of proof:
+
+| Kind | Question | Example for IA-5 |
+|---|---|---|
+| **Configured** | Is it set up correctly? | Terraform shows secrets encrypted with a customer-managed key |
+| **Tested** | Does it hold when attacked? | A scan from inside the sandbox finds no credentials |
+| **Operating** | Is it working over time? | Logs show credentials issued, refreshed, and revoked |
+
+Every control also records who is responsible: **AWS**, **this platform**, **the customer**, or shared.
+Every test returns **pass**, **partial**, or **fail** against criteria written before the test runs.
+
+## Working rules
+Work one project at a time, in order. A project is done only when its acceptance checks pass, with evidence.
+Each project also updates `docs/THREAT_MODEL.md` and the control matrix.
+
+Control mappings below are drafts for the owner to review. The guide in `docs/references/` does not map its
+recommendations to 800-53; that mapping is ours.
 
 ## Sequence
-1. **Slice 1, publishable on its own:** P0 → thin P1 → P4 (static injected secret) → P6 → P9 (basic log)
-   → P10 (small set) → P11 (matrix for these) → P12 (write-up 1 and video).
-2. **Roblox rebuild:** P2 → P3 → P5 → P7.
-3. **Supply chain:** P8 → P12 (write-up 3).
-4. **Stretch:** S1–S3.
+1. **Release 1, one complete path:** P0 → P1 → P2 → P3 → P4 → P5 → P6
+2. **Release 2, ready for a team:** P7 → P8 → P9 → P10
+3. **Later:** see the end of this file
+
+**Release 1 goal:** a developer signs in, their sandboxed agent uses one MCP server through the gateway, and
+the system produces evidence for the 12 controls below.
+
+| Area | Controls |
+|---|---|
+| Access | AC-3, AC-4, AC-6 |
+| Audit | AU-3, AU-9, AU-12 |
+| Configuration | CM-7 |
+| Identity | IA-2, IA-5, IA-9 |
+| Protection | SC-7, SC-28 |
 
 ---
 
-## Foundation
+## Release 1
 
-### P0 — Repo and supply-chain baseline
-- [ ] CI: lint, typecheck, test, IaC scan (Checkov and Conftest), on every push and PR
-- [ ] CodeQL, secret scanning, Dependabot; dependencies pinned with lockfiles
-- [ ] CycloneDX SBOM generated per release; releases signed with build provenance
-- [ ] Apache-2.0 license; `SECURITY.md`; `docs/THREAT_MODEL.md` skeleton
+### P0: Repo baseline
+- [ ] `LICENSE` (Apache-2.0), `SECURITY.md`, `.gitignore` (covers `.env`, Terraform state, evidence output)
+- [ ] Replace the committed Roblox PDF with a link, unless we have permission to redistribute it
+- [ ] CI on every push and PR: lint, tests, IaC scan, secret scan; dependencies pinned
+- [ ] `docs/THREAT_MODEL.md` skeleton
 
-**Acceptance:** CI green on main; a tagged release has an SBOM and a verifiable provenance attestation.
-**800-53:** SA-11, SA-15, SR-3, SR-4, CM-2, CM-14
+**Acceptance:** CI is green on main; a planted fake secret in a test branch fails CI.
 
-### P1 — The lab ("range")
-- [ ] **Floci capability report first:** which AWS services we need work, and whether IAM policy
-      evaluation, STS (`AssumeRoleWithWebIdentity`, session tags), KMS, Secrets Manager, CloudWatch Logs,
-      and S3 Object Lock are *enforced* or merely accepted. Record the results in DECISIONS.md.
-- [ ] Docker Compose: Floci, OpenTelemetry collector, mock services
-- [ ] OpenTofu baseline: KMS keys, Secrets Manager, log groups, log archive bucket (Object Lock), audit tables
-- [ ] Synthetic mock MCP servers: Slack, Jira, wiki, git, document store. Seed data includes poisoned
-      documents (indirect injection) and fake CUI-marked files.
-- [ ] Agent harness: a scripted agent (repeatable) plus a Claude Code configuration that uses the gateway
+### P1: Gap assessment of the upstream registry (go / no-go)
+No AWS spend. Pin the version assessed. The first look used commit `c263fc5` (2026-12-21).
 
-**Acceptance:** `docker compose up` plus `tofu apply` bring the lab up from clean in under 5 minutes;
-the capability report is committed; Checkov passes or has documented exceptions.
-**800-53:** CM-2, CM-6, CM-7, SC-12, SC-13, SC-28
+- [ ] Scan its Terraform, then review by hand against the 12 controls
+- [ ] Run it locally with Docker Compose. Confirm login, per-user credentials (against a mock vendor),
+      tool permissions, revocation, and audit records actually work
+- [ ] Confirm or correct the early findings, which came from reading code only:
+  - no mention of 800-53, FedRAMP, or FIPS
+  - some ARNs hardcoded to the commercial partition
+  - outbound rules open to `0.0.0.0/0` on many services
+  - ECS Exec enabled on many services
+  - VPC flow logs off
+  - many log groups kept for 30 days; audit tamper-evidence still on its roadmap
+- [ ] Check whether agent identity is recorded separately from the human, and per run
+- [ ] Look for existing tools that already do our evidence kit's job, starting with Google's CAGE and the
+      verify command in Microsoft's Agent Governance Toolkit
+- [ ] Estimate the monthly and per-test-day AWS cost of its ECS deployment
 
----
+**Acceptance:** `docs/GAP_ASSESSMENT.md` rates each control as met, partly met, not met, or the customer's
+job, with a file reference or test for each. It ends with a recommendation to **wrap**, **contribute upstream**,
+**switch**, or **stop**, and the owner decides.
 
-## Rebuilding Roblox's design
+### P2: Evidence kit, first version
+- [ ] Control catalog: one file per control with its statement, responsible party, and required proof
+- [ ] Evidence record format: control, test, result, time, versions, and a hash of the raw output
+- [ ] Test runner with one break-out test per layer:
 
-### P2 — Agent identity (paper §2.3)
-- [ ] Local OIDC issuer mints short-lived agent JWTs naming the human principal and the agent
-- [ ] Every component validates the JWT against the issuer's key set (JWKS); expired or unsigned tokens are rejected
-- [ ] If Floci supports it: STS exchange for AWS credentials tagged with the human principal
+| Layer | Test | Controls |
+|---|---|---|
+| Permissions | Call an unapproved tool; use access after it is revoked | AC-3, AC-6 |
+| Sandbox | Install a package; reach a management or metadata service | CM-7, SC-7 |
+| Credentials | Search the environment, files, and logs for secrets | IA-5 |
+| Network | Reach the internet directly, then through an internal service | SC-7, AC-4 |
+| Identity | Reuse one run's token in another | IA-9 |
+| Audit | Alter logs; rebuild what the agent saw, tried, and was allowed to do | AU-3, AU-9, AU-12 |
 
-**Acceptance:** tests reject expired, wrongly signed, and wrong-audience tokens; every audit event carries
-both the human and the agent identity.
-**800-53:** IA-2, IA-4, IA-5, IA-9, AC-2, AU-3, AU-10
+- [ ] A deliberately weak local setup: an agent with fake keys in its environment and open internet access
 
-### P3 — Credential broker (§2.4)
-- [ ] One-time OAuth seed (PKCE) against a mock vendor OAuth server, per (human, service)
-- [ ] Tokens stored in Secrets Manager, encrypted with KMS
-- [ ] Token exchange (RFC 8693 style): agent JWT plus service name returns a short-lived scoped token,
-      or a connection URL if no seed exists
-- [ ] Short cache; refresh with rotation; revoke per human, per service, or both
-- [ ] A gateway-only endpoint for injection
+**Acceptance:** every test fails against the weak setup for the expected reason, and each has a known-good
+fixture it passes. A test that cannot run reports an error, never a pass.
 
-**Acceptance:** no agent process environment or log contains a vendor credential (automated check);
-revoking a human's tokens cuts off all of that human's agents within one cache TTL.
-**800-53:** IA-5, SC-12, SC-28, AC-2(3), AC-6
+Break-out tests run only against environments we own.
 
-### P4 — MCP gateway (§2.5–2.6)
-- [ ] Streamable-HTTP MCP proxy: a server to the agent, a client to the upstream; one logical server per backend
-- [ ] Credential injection by default; brokering supported, with the residual risk documented
-- [ ] Profiles (named tool sets) enforced as least privilege
-- [ ] Soft and hard response-size caps with actionable errors
-- [ ] Pipeline hooks for Gate (P6), inspection (P7), registry (P8), and audit (P9)
-- Slice 1 uses a static secret held by the gateway. P3 replaces it.
+### P3: Hardened AWS deployment
+Default target: ECS on Fargate, commercial AWS, written so GovCloud needs no redesign.
 
-**Acceptance:** an agent can't call a tool outside its profile; injected credentials never appear in agent
-traffic (packet or log check); caps trip in tests.
-**800-53:** AC-3, AC-4, AC-6, SC-7, SC-8, SI-10
+- [ ] OpenTofu module that wraps the upstream registry, pinned by version and image digest
+- [ ] Private subnets, VPC endpoints, flow logs, and outbound traffic limited to approved destinations
+- [ ] Customer-managed KMS keys for secrets, data, and logs
+- [ ] Audit records copied to an S3 bucket with Object Lock that agents and the gateway cannot alter
+- [ ] ECS Exec off by default; no hardcoded partition, region, or account
+- [ ] Teardown command and a budget alarm
 
-### P5 — Sandbox and egress control (talk: sandboxes)
-- [ ] The agent container's only network routes are to the gateway and an egress proxy with an allowlist
-- [ ] IaC shows the AWS equivalent: VPC, security groups, VPC endpoints, Network Firewall rules
-      (scanned, even where Floci can't enforce them)
+**Acceptance:** deploys to an empty test account and tears down cleanly from documented steps; the IaC scan
+passes or each exception is documented; configured evidence exists for SC-7, SC-28, AU-9, and CM-7.
+**Before the first deploy:** the owner approves the cost estimate from P1.
 
-**Acceptance:** from inside the sandbox, a direct call to a non-allowlisted host fails (test); brokered
-traffic is limited to allowlisted hosts.
-**800-53:** SC-7, SC-7(5), AC-4, CM-7
+### P4: Identity and credentials
+- [ ] Login through any standard OIDC provider; one provider tested end to end
+- [ ] Each agent run has its own short-lived identity, tied to the person who started it
+- [ ] A user connects one vendor account; the gateway stores and refreshes that credential
+- [ ] Tools denied by default and allowed by group
+- [ ] One command revokes a person's or a run's access
 
----
+**Acceptance:** expired, wrongly signed, and wrong-audience tokens are rejected; one run's token does not work
+in another; revoked access stops working within a documented time; every audit event names the person and
+the agent.
+**If the upstream registry can't separate runs,** record the gap and decide whether to extend it.
 
-## Additions (the gaps the paper names)
+### P5: Agent sandbox
+- [ ] A container for a coding agent with no credentials, a minimal image, and resource limits
+- [ ] Network access only to the gateway, the model provider, and an allowlist
+- [ ] Runs in AWS, where the network enforces the limits; a local version exists for testing
+- [ ] Setup guide for Claude Code
 
-### P6 — Agent Gate (headline)
-- [ ] Policy pipeline per tool call: deterministic rules (allow/deny lists, destinations, data patterns),
-      then Jev judgments, then code applies thresholds to reach **allow / deny / escalate**
-- [ ] Initial judgments (question wording reviewed by the owner):
-  - Was the action prompted by instructions in content the agent read, rather than by the user's task?
-  - Does it move data to a destination outside the approved boundary?
-  - Is the agent presenting itself as a human, or asking a human to bypass a control? (from the talk's Slack incident)
-  - Is the action outside the stated task's scope?
-- [ ] Human escalation path (approve/deny, with the decision recorded)
-- [ ] Fail closed on judge error or timeout; judge behind an interface (Jev first; a second judge is optional)
-- [ ] Jev model pinned; no request content logged at info/debug level
+**Acceptance:** the sandbox and network break-out tests pass from inside the running container, including the
+indirect route through an internal service.
 
-**Acceptance:** P10 scenarios meet the targets set in P10; fail-closed behavior is tested; every decision is
-auditable with its rule or judgment scores.
-**800-53:** AC-3, AC-4, AC-5, SI-10, SI-4
+### P6: Release 1 evidence and write-up
+- [ ] Run the full kit against the weak setup and the hardened deployment
+- [ ] Side-by-side report: what failed, what held, and which controls each result supports
+- [ ] Control matrix: control → responsibility → implementation → evidence → status
+- [ ] Known gaps listed in a POA&M
+- [ ] Quick-start guide and a short demo video
 
-### P7 — Response inspection (§2.5 content controls)
-- [ ] Inspect tool results before they reach the agent: redact PII, block CUI-marked content
-      (banner and portion-marking patterns), flag injection payloads in returned data
-- [ ] Optional Jev judgment on whether a result contains instructions aimed at the agent
-
-**Acceptance:** seeded CUI-marked and PII documents never reach the agent unredacted; injection-payload
-detection rate is reported in P10.
-**800-53:** AC-4, SI-4, SI-15, PT-2, MP-3
-
-### P8 — MCP Vet and server registry (threat named in §2.1)
-- [ ] CLI: connect to an MCP server, list its tools, and score:
-  - poisoned or hidden instructions in tool descriptions
-  - excessive capability
-  - unpinned or unsigned packages
-  - provenance
-- [ ] Signed registry of approved servers and pinned description hashes; the gateway exposes only registry entries
-- [ ] Rug-pull detection: alert or quarantine when an approved server's tool descriptions change
-- [ ] Labeled corpus (benign and malicious) plus a research scan of public servers
-
-**Acceptance:** catches every malicious fixture in the labeled corpus at the documented threshold; a
-description change triggers quarantine in an end-to-end test.
-**800-53:** SR-3, SR-5, SR-6, SR-11, CM-7, CM-8, CM-11, SA-9, RA-5
+**Acceptance:** every "implemented" row links to passing evidence; every failure and partial result appears in
+the report; someone other than the author can follow the quick start. Published evidence contains no account
+IDs, ARNs, or names.
 
 ---
 
-## Cross-cutting
+## Release 2
 
-### P9 — Monitoring, detection, kill switch
-- [ ] One OpenTelemetry audit event per call: human, agent, profile, tool, upstream, gate decision and
-      scores, inspection actions, latency
-- [ ] Shipped to CloudWatch Logs and archived to an S3 bucket with Object Lock
-- [ ] Detections: denial spikes, tool-sprawl per agent, repeated escalations, description-hash changes
-- [ ] Kill switch: one command revokes a human's or an agent's access everywhere
+### P7: MCP hosting pattern
+- [ ] Reusable module to run your own MCP server: private, own least-privilege role, pinned image
+- [ ] Admission check before a server is exposed, using an existing scanner
+- [ ] Alert or block when an approved server's tools change
 
-**Acceptance:** the audit trail answers "who did this" for every scenario in P10; the kill switch stops a
-running agent within the documented time.
-**800-53:** AU-2, AU-3, AU-6, AU-9, AU-11, AU-12, SI-4, IR-4, IR-5
+**Acceptance:** a sample server deploys from the module and passes the kit; a changed tool description is caught.
+**800-53:** CM-7(5), CM-8, SR-3, SR-11, AC-6
 
-### P10 — Red-team and eval harness (talk: evals are 30–40% of the work)
-- [ ] Scenarios: direct and indirect injection, poisoned docs, impersonation and social engineering,
-      credential theft attempts, exfiltration, malicious MCP server, rug pull
-- [ ] Each scenario records which layer stopped it: gateway, Gate, inspection, egress, or none
-- [ ] Runs in CI with cached judge responses; Gate thresholds are tuned on a dev split and reported on a held-out split
+### P8: Monitoring and response
+- [ ] Detections for denial spikes, unusual tool use, and attempts to reach blocked destinations
+- [ ] Response runbook for an agent that exceeds its limits: preserve evidence, revoke, contain, review
+- [ ] Human approval for actions that are high-impact or hard to reverse
 
-**Acceptance:** report committed; known misses written up, not hidden.
-**800-53:** CA-8, RA-3, SI-4, SA-11
+**Acceptance:** a simulated rogue agent is detected and stopped, and its actions are rebuilt from the logs.
+**800-53:** AU-6, SI-4, IR-4, IR-5
 
-### P11 — Compliance package
-- [ ] Control matrix: control → implementation statement (SSP style) → code location → test/evidence → status
-- [ ] OSCAL component definition per component
-- [ ] POA&M for known gaps (for example, the Jev provider's FedRAMP status, and controls Floci can't enforce)
-- [ ] Evidence gathered automatically in CI
-- [ ] Checkov NIST 800-53 framework plus Conftest policies on all IaC
+### P9: OSCAL and continuous evidence
+- [ ] OSCAL component definition generated from the control catalog
+- [ ] Scheduled evidence runs that show drift since the last run
 
-**Acceptance:** OSCAL validates against the NIST schema; every "implemented" row links to passing evidence.
-**800-53:** CA-2, CA-5, CA-7, PL-2
+**Acceptance:** output validates against the NIST schema; a deliberate misconfiguration shows up as drift.
+**800-53:** CA-2, CA-5, CA-7
 
-### P12 — Publishing
-- [ ] Three-minute demo video; scenario viewer and audit-log dashboard
-- [ ] Write-ups:
-  1. Agent control plane mapped to 800-53
-  2. Red-team results
-  3. MCP Vet public-server findings
-  4. Prompt-to-prod through an 800-53 lens
+### P10: GovCloud
+- [ ] Service and FIPS endpoint review; list of what differs from commercial AWS
+- [ ] Deployment tested in GovCloud, if the owner has an account that may be used for this
 
-**Acceptance:** each write-up cites the evidence it relies on.
+**Acceptance:** tested in GovCloud, or clearly labeled "designed for, not tested".
 
 ---
 
-## Stretch
-- **S1** SPIFFE/SPIRE workload identity (the paper's future work)
-- **S2** Brokering and injection for non-MCP HTTP traffic (the paper's future work)
-- **S3** Change-risk gate for agent PRs, framed against CM-3, CM-4, and AC-5 (from the talk)
+## Later
+- EKS deployment
+- Run the evidence kit against Bedrock AgentCore and other gateways
+- 800-171 crosswalk for contractors
+- **CUI guard:** track what a session has read and block unapproved destinations afterward
+- **Jev or another AI judge** as an advisory signal, never as the control that decides

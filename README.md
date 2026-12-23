@@ -1,22 +1,30 @@
 # Agent Control Plane
 
-A reference implementation of security controls for AI agents in federal-contractor environments,
-built on emulated AWS ([Floci](https://github.com/kurtmc/floci)) and mapped to NIST SP 800-53.
+A drop-in AWS platform for running MCP servers and AI coding agents, with company login, no credentials
+exposed to agents, and NIST SP 800-53 evidence built in.
 
-It rebuilds the agent-access pattern Roblox published (human-attributed agent identity, a credential
-broker, and an MCP gateway that injects credentials so agents never hold them) and adds the two
-pieces that pattern leaves open:
+> **Status:** planning. Nothing here is deployable yet. See [`docs/PROJECTS.md`](docs/PROJECTS.md).
 
-- **Agent Gate**: judges each tool call an agent makes with access it legitimately has
-  (deterministic rules first, then TypeSafe Jev judgments; code owns policy; fails closed).
-- **MCP Vet**: screens MCP servers and tools before they are admitted, and detects changes after approval.
+## The problem
+Teams connect AI agents to real systems with personal API keys, no inventory of tools, weak audit trails, and
+nothing to show an assessor. When something goes wrong, it is hard to say what would have stopped the agent.
 
-Everything runs locally. Data is synthetic. The goal is three things together: working code, threat models,
-and control documentation a federal assessor would recognize.
+## The plan
+- **Identity:** developers sign in with company login, and every action traces to a person and an agent.
+- **MCP gateway:** one approved entry point that controls who can use which tools.
+- **Credential broker:** vendor credentials stay on the server side, never with the agent.
+- **Agent sandbox:** agents can reach only approved destinations.
+- **Evidence kit:** break-out tests and configuration checks that produce evidence for each control.
 
-> **Status:** planning. See [`docs/PROJECTS.md`](docs/PROJECTS.md).
+The gateway, broker, and login are planned on top of the open-source
+[MCP Gateway & Registry](https://github.com/agentic-community/mcp-gateway-registry), pending a gap assessment.
+This project adds the hardened AWS deployment, the sandbox, and the evidence.
+
+## What it does not do
+Using this will not make a system compliant. It is designed to demonstrate the controls it implements and to
+state which ones belong to AWS or to you. It has no authorization to operate. Use synthetic or low-risk data only.
 
 ## Docs
-- [`docs/PROJECTS.md`](docs/PROJECTS.md): project list, order, and acceptance checks
+- [`docs/PROJECTS.md`](docs/PROJECTS.md): scope, project order, and acceptance checks
 - [`docs/DECISIONS.md`](docs/DECISIONS.md): decision log
-- [`docs/references/`](docs/references/): prior art and notes
+- [`docs/references/`](docs/references/): prior art and guidance
